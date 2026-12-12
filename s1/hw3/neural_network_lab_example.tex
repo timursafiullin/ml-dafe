@@ -1,0 +1,512 @@
+% ================================================================
+%  Шаблон отчёта для ДЗ №3 «Лаборатория нейросетей»
+%  Компилируется в Overleaf через pdfLaTeX (по умолчанию)
+% ================================================================
+
+\documentclass[11pt,a4paper,twocolumn]{article}
+
+% ---- Кодировка и шрифты для русского ----
+\usepackage[T2A]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english,russian]{babel}
+\usepackage{cmap}
+
+% ---- Остальные пакеты ----
+\usepackage[margin=2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{parskip}
+\usepackage{adjustbox}
+
+% ---- Настройки двухколоночной вёрстки ----
+\setlength{\columnsep}{0.7cm}     % расстояние между колонками
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    urlcolor=blue!60!black,
+    citecolor=blue!60!black,
+}
+
+% ---- Заголовки блоков внутри разделов ----
+\newcommand{\blockdo}{\textbf{Что сделать.}}
+\newcommand{\blockshow}{\textbf{Что показать в отчёте.}}
+\newcommand{\blockgrade}[1]{\textbf{Как оценивается (#1).}}
+
+% ---- Заголовок ----
+\title{
+    \vspace{-2cm}
+    \textbf{ДЗ №3: Лаборатория нейросетей} \\
+    \large Отчёт: как устроено обучение нейросети
+}
+\author{
+    Фамилия Имя, группа \\
+    \texttt{kaggle-username: your\_kaggle\_id}
+}
+\date{\today}
+
+\begin{document}
+
+% ---- Заголовок и вводный блок на всю ширину ----
+\twocolumn[
+    \begin{@twocolumnfalse}
+        \maketitle
+
+        \section*{О задании}
+
+        Данные те же, что в ДЗ №2 «Триаж»: по признакам пациента нужно предсказать уровень срочности ESI (от 1 до 5). Модель в этом задании --- \textbf{только нейросеть} (MLP) на PyTorch. Цель --- не максимальный скор, а понять на экспериментах, как архитектура, функции активации, нормализация, регуляризация и оптимизатор влияют на обучение.
+
+        \textbf{Как устроен каждый эксперимент.} Вы обучаете несколько моделей, которые отличаются \textbf{ровно одной} настройкой, а всё остальное (включая seed) оставляете как в базовой конфигурации. Для каждой модели после каждой эпохи записывайте три числа: \textbf{train loss}, \textbf{val loss} и \textbf{val F1}. Из них строятся все графики и таблицы отчёта.
+
+        \textbf{Базовая конфигурация} (используйте её везде, где не сказано иначе): стандартизация числовых признаков и one-hot для категориальных; 2 скрытых слоя $128 \to 64$; ReLU; Adam, learning rate $10^{-3}$; batch size 256; 40 эпох; функция потерь \texttt{CrossEntropyLoss}; лучшая эпоха выбирается по val F1.
+
+        \textbf{Термины.} Все F1 --- \textbf{macro}. «Валидация» --- 20\% \texttt{train.csv}, отложенные со стратификацией \textbf{до} любых экспериментов; на ней сравниваются все модели. «Лучший val F1» --- максимальный val F1 по всем эпохам обучения.
+
+        \textbf{Как пользоваться шаблоном.} В каждом разделе три блока: \emph{что сделать} (эксперименты в коде), \emph{что показать в отчёте} (графики, таблицы, ответы на вопросы) и \emph{как оценивается}. Заполняйте разделы, сохраняя структуру; курсивные подсказки и блоки с заданием перед сдачей можно удалить. Объём --- не более 7 страниц PDF; оценивается содержание, а не объём.
+
+        \textbf{Что сдать:} PDF отчёта \texttt{name\_surname\_3hw.pdf} и ноутбук \texttt{name\_surname\_3hw.ipynb} (или \texttt{.py}), который за один запуск воспроизводит все эксперименты и финальный сабмит (с фиксированными seed).
+
+        \textbf{Итого: 20 баллов + до 2,5 бонусных баллов за лидерборд.} Как правило, 1 балл даётся за проведённый эксперимент (код, таблица, графики), ещё 1 балл --- за объяснение результатов.
+
+        \textbf{Штраф: минус 2 балла} за утечку информации из валидации или теста в обучение: например, \texttt{fit} скейлера или one-hot энкодера на всём \texttt{train.csv} до разбиения или вместе с \texttt{test.csv}; выбор конфигурации по public leaderboard. Проверяется по коду.
+        \vspace{0.5cm}
+    \end{@twocolumnfalse}
+]
+
+% ================================================================
+\section*{Как устроена сеть}
+
+\textit{Этот раздел --- часть задания, в отчёт его переносить не нужно.}
+
+Сеть состоит из нескольких \textbf{скрытых блоков} и \textbf{выходного слоя}.
+
+\textbf{Скрытый блок} --- всегда в таком порядке:
+\begin{center}
+\texttt{Linear} $\to$ \texttt{BatchNorm1d} $\to$ активация $\to$ \texttt{Dropout}
+\end{center}
+\texttt{BatchNorm1d} и \texttt{Dropout} добавляются, только если они включены в эксперименте; в базовой модели их нет. Размер блока задаёт \texttt{Linear}: в сети $128 \to 64$ два блока, первый с 128 нейронами, второй с 64.
+
+\textbf{Выходной слой} --- только \texttt{Linear} на 5 выходов (по числу классов ESI). После него \textbf{нет} ни активации, ни BatchNorm, ни Dropout, ни softmax: \texttt{CrossEntropyLoss} принимает логиты и применяет softmax сама.
+
+Пример: сеть $128 \to 64$ с BatchNorm и Dropout 0.3 (43 --- число признаков после one-hot; проверьте его у себя):
+{\small
+\begin{verbatim}
+nn.Sequential(
+    nn.Linear(43, 128),
+    nn.BatchNorm1d(128),
+    nn.ReLU(),
+    nn.Dropout(0.3),
+    nn.Linear(128, 64),
+    nn.BatchNorm1d(64),
+    nn.ReLU(),
+    nn.Dropout(0.3),
+    nn.Linear(64, 5),  # выход
+)
+\end{verbatim}
+}
+Без BatchNorm и Dropout из каждого блока просто убираются эти строки.
+
+\textbf{Совет.} Напишите одну функцию или класс, который собирает сеть по параметрам: список размеров скрытых слоёв, активация, включён ли BatchNorm, вероятность Dropout. Тогда все эксперименты --- это вызовы с разными аргументами.
+
+\textbf{Не забудьте} перед каждой эпохой обучения вызывать \texttt{model.train()}, а перед подсчётом метрик на валидации --- \texttt{model.eval()}: от этого зависит, как работают Dropout и BatchNorm.
+
+% ================================================================
+\section{Введение}
+
+\textit{Раздел не оценивается отдельно, но обязателен.}
+
+\textit{В 1--2 абзацах: какую задачу решаете (целевая переменная, признаки, метрика); какая получилась финальная модель, её val F1 и результат на public leaderboard; какие 2--3 эксперимента сильнее всего повлияли на качество. Это краткая аннотация всего отчёта.}
+
+% Ваш текст здесь.
+
+% ================================================================
+\section{Pipeline}
+\label{sec:pipeline}
+
+\blockdo
+\begin{enumerate}
+    \item Отложите 20\% \texttt{train.csv} под валидацию со стратификацией по ESI.
+    \item Предобработка: стандартизируйте числовые признаки, закодируйте \texttt{arrival\_mode} и \texttt{chief\_complaint} через one-hot. Скейлер и энкодер обучайте \textbf{только на train-части}.
+    \item Напишите \texttt{Dataset} (отдаёт один объект по индексу) и создайте \texttt{DataLoader} для train (с \texttt{shuffle=True}).
+    \item Соберите MLP из базовой конфигурации и функцию обучения, которая после каждой эпохи считает train loss, val loss и val F1 и запоминает веса лучшей эпохи.
+    \item Обучите базовую модель и отправьте её первый сабмит на Kaggle.
+\end{enumerate}
+
+\blockshow
+\begin{itemize}
+    \item Заполненную таблицу~\ref{tab:base}.
+    \item График train loss и val loss по эпохам и график val F1 по эпохам; 1--2 предложения: что видно на графиках.
+    \item Короткие ответы: почему скейлер обучается только на train? Почему перемешивать нужно только обучающие батчи? Почему в модели нет softmax на выходе?
+\end{itemize}
+
+\blockgrade{4 балла}
+\begin{itemize}
+    \item 1 балл --- предобработка без утечки, \texttt{Dataset} и \texttt{DataLoader}; ответы на вопросы про скейлер и перемешивание.
+    \item 1 балл --- модель собрана по схеме из раздела «Как устроена сеть», таблица~\ref{tab:base} заполнена.
+    \item 1 балл --- цикл обучения считает train loss, val loss и val F1 по эпохам и выбирает лучшую эпоху; графики есть и прокомментированы.
+    \item 1 балл --- ответ про softmax и \texttt{CrossEntropyLoss}; первый сабмит отправлен, его public F1 указан.
+\end{itemize}
+
+\begin{table}[H]
+    \centering
+    \caption{Базовая модель.}
+    \label{tab:base}
+    \small
+    \begin{adjustbox}{max width=\columnwidth}
+    \begin{tabular}{@{}ll@{}}
+        \toprule
+        \textbf{Параметр} & \textbf{Значение} \\
+        \midrule
+        Число входных признаков & \\
+        Скрытые слои & $128 \to 64$ \\
+        Активация & ReLU \\
+        Оптимизатор, learning rate & Adam, $10^{-3}$ \\
+        Batch size, число эпох & 256, 40 \\
+        Число параметров & \\
+        Лучший val F1 (эпоха) & \\
+        Public F1 & \\
+        \bottomrule
+    \end{tabular}
+    \end{adjustbox}
+\end{table}
+
+% \begin{figure}[H]
+%     \centering
+%     \includegraphics[width=\columnwidth]{figures/base_curves.png}
+%     \caption{Базовая модель: train/val loss и val F1 по эпохам.}
+% \end{figure}
+
+% Ваш текст.
+
+% ================================================================
+\section{Архитектура}
+\label{sec:arch}
+
+\subsection*{2.1. Число параметров}
+
+\blockdo
+\begin{enumerate}
+    \item Выведите формулу числа параметров одного линейного слоя с $p$ входами и $k$ выходами (не забудьте смещения).
+    \item Выведите формулу для всего MLP: сумма по всем линейным слоям, включая выходной слой на 5 классов. Добавьте, сколько параметров даёт BatchNorm на $k$ признаков.
+    \item Посчитайте по формуле число параметров трёх сетей из таблицы~\ref{tab:params} и сверьте с PyTorch: \texttt{sum(p.numel() for p in model.parameters())}.
+\end{enumerate}
+
+\blockshow{} Формулы с коротким выводом и заполненную таблицу~\ref{tab:params}. Числа в двух столбцах должны совпасть.
+
+\subsection*{2.2. Глубина и ширина}
+
+\blockdo{} Обучите \textbf{пять} сетей по 60 эпох; у них отличается только размер скрытой части:
+\begin{itemize}
+    \item \textbf{глубина} (ширина 128 у всех слоёв): 1 слой ($128$), 2 слоя ($128 \to 128$), 4 слоя ($128 \to 128 \to 128 \to 128$);
+    \item \textbf{ширина} (2 слоя у всех): $32 \to 32$, $128 \to 128$, $512 \to 512$.
+\end{itemize}
+Сеть $128 \to 128$ входит в оба сравнения, её достаточно обучить один раз.
+
+\blockshow
+\begin{itemize}
+    \item Заполненную таблицу~\ref{tab:arch}.
+    \item График: по оси $x$ --- число параметров (логарифмическая шкала), по оси $y$ --- лучший val F1; каждая точка --- одна сеть.
+    \item Ответы на вопросы:
+    \begin{enumerate}
+        \item После какого размера сети val F1 перестаёт заметно расти?
+        \item На какой эпохе у каждой сети минимален val loss (с этой эпохи начинается переобучение)? У каких сетей это происходит раньше и почему?
+        \item Мы берём модель с лучшей эпохи. Как изменилось бы сравнение, если бы для каждой сети брали последнюю, 60-ю эпоху?
+    \end{enumerate}
+\end{itemize}
+
+\blockgrade{4 балла}
+\begin{itemize}
+    \item 1 балл --- выведены формулы для линейного слоя и для всего MLP, включая BatchNorm.
+    \item 1 балл --- таблица~\ref{tab:params} заполнена, числа по формуле совпадают с PyTorch.
+    \item 1 балл --- пять сетей обучены, таблица~\ref{tab:arch} заполнена, график построен.
+    \item 1 балл --- ответы на три вопроса раздела 2.2 с опорой на свои числа.
+\end{itemize}
+
+\begin{table}[H]
+    \centering
+    \caption{Число параметров: формула и PyTorch.}
+    \label{tab:params}
+    \small
+    \begin{adjustbox}{max width=\columnwidth}
+    \begin{tabular}{@{}lcc@{}}
+        \toprule
+        \textbf{Скрытые слои} & \textbf{По формуле} & \textbf{PyTorch} \\
+        \midrule
+        $128 \to 64$ & & \\
+        $128 \to 64$ + BatchNorm & & \\
+        $512 \to 512 \to 512 \to 512$ & & \\
+        \bottomrule
+    \end{tabular}
+    \end{adjustbox}
+\end{table}
+
+\begin{table*}[t]
+    \centering
+    \caption{Глубина и ширина сети: 5 сетей, по 60 эпох, остальные настройки базовые.}
+    \label{tab:arch}
+    \small
+    \begin{adjustbox}{max width=\textwidth}
+    \begin{tabular}{lccccc}
+        \toprule
+        \textbf{Скрытые слои} & \textbf{Параметров} & \textbf{Лучший val F1} & \textbf{Эпоха лучшего F1} & \textbf{Эпоха мин. val loss} & \textbf{Train loss на 60-й эпохе} \\
+        \midrule
+        $128$                                & & 0.XXX & & & \\
+        $128 \to 128$                        & & 0.XXX & & & \\
+        $128 \to 128 \to 128 \to 128$        & & 0.XXX & & & \\
+        $32 \to 32$                          & & 0.XXX & & & \\
+        $512 \to 512$                        & & 0.XXX & & & \\
+        \bottomrule
+    \end{tabular}
+    \end{adjustbox}
+\end{table*}
+
+% Ваш текст и график.
+
+% ================================================================
+\section{Функции активации}
+\label{sec:act}
+
+\blockdo
+\begin{enumerate}
+    \item Возьмите \textbf{глубокую} сеть: 6 скрытых слоёв по 64 нейрона (в неглубокой сети разница между активациями почти не видна).
+    \item Обучите её 4 раза по 40 эпох, меняя только активацию (сразу во всех скрытых блоках): ReLU, LeakyReLU, tanh, sigmoid.
+    \item На первой эпохе для каждого \texttt{nn.Linear} считайте норму градиента весов: после \texttt{loss.backward()} возьмите \texttt{layer.weight.grad.norm()} и усредните по всем батчам эпохи. Получится 7 чисел на модель (6 скрытых слоёв и выходной).
+\end{enumerate}
+
+\blockshow
+\begin{itemize}
+    \item График val F1 по эпохам для четырёх активаций.
+    \item График норм градиентов: по оси $x$ --- номер слоя (1 --- ближайший ко входу, 7 --- выходной), по оси $y$ --- норма градиента в логарифмической шкале; по линии на каждую активацию.
+    \item Ответы на вопросы:
+    \begin{enumerate}
+        \item У какой активации градиенты первых слоёв во много раз меньше, чем у выходного? Объясните через производную активации и правило цепочки.
+        \item Почему tanh страдает от этого меньше, чем sigmoid, а ReLU почти не страдает?
+        \item Почему с Adam этот эффект слабее, чем был бы с обычным SGD?
+    \end{enumerate}
+\end{itemize}
+
+\blockgrade{2 балла}
+\begin{itemize}
+    \item 1 балл --- четыре модели обучены, нормы градиентов посчитаны, оба графика построены.
+    \item 1 балл --- ответы на три вопроса через производные активаций и правило цепочки, с опорой на графики.
+\end{itemize}
+
+% \begin{figure}[H]
+%     \centering
+%     \includegraphics[width=\columnwidth]{figures/grad_norms.png}
+%     \caption{Нормы градиентов по слоям на первой эпохе.}
+% \end{figure}
+
+% Ваш текст.
+
+% ================================================================
+\section{Нормализация и регуляризация}
+\label{sec:reg}
+
+\subsection*{4.1. Стандартизация входов}
+
+\blockdo{} Обучите базовую модель дважды: на стандартизированных числовых признаках и на сырых (one-hot для категорий в обоих случаях).
+
+\blockshow{} Графики train loss и val F1 для двух моделей и ответы: какая модель обучилась лучше и почему масштаб признаков важен для нейросети? Почему для деревьев из ДЗ2 масштаб был не важен?
+
+\subsection*{4.2. Регуляризация}
+
+\blockdo
+\begin{enumerate}
+    \item Возьмите заведомо большую сеть $512 \to 512$ и обучайте 80 эпох, чтобы переобучение было хорошо видно.
+    \item Обучите 5 вариантов: без регуляризации; с BatchNorm; с Dropout ($p = 0.3$); с weight decay (AdamW, $10^{-2}$); с BatchNorm и Dropout вместе. BatchNorm и Dropout добавляются в \textbf{каждый} скрытый блок, на свои места по схеме из раздела «Как устроена сеть»; weight decay задаётся в оптимизаторе, а не слоем.
+\end{enumerate}
+
+\blockshow
+\begin{itemize}
+    \item Заполненную таблицу~\ref{tab:reg}.
+    \item Графики train loss и val loss по эпохам для всех пяти вариантов.
+    \item Ответы на вопросы:
+    \begin{enumerate}
+        \item Как на графиках видно переобучение? На какой эпохе оно начинается у каждой модели?
+        \item Что делает каждый метод и какой сильнее всего сдерживает переобучение?
+        \item Почему у модели с Dropout train loss выше, чем val loss?
+    \end{enumerate}
+\end{itemize}
+
+\blockgrade{4 балла}
+\begin{itemize}
+    \item 1 балл --- стандартизация: обе модели обучены, графики построены.
+    \item 1 балл --- стандартизация: ответы на оба вопроса раздела 4.1.
+    \item 1 балл --- регуляризация: пять вариантов обучены, таблица~\ref{tab:reg} заполнена, графики построены.
+    \item 1 балл --- регуляризация: ответы на три вопроса раздела 4.2.
+\end{itemize}
+
+\begin{table*}[t]
+    \centering
+    \caption{Регуляризация: сеть $512 \to 512$, 80 эпох.}
+    \label{tab:reg}
+    \small
+    \begin{adjustbox}{max width=\textwidth}
+    \begin{tabular}{lcccc}
+        \toprule
+        \textbf{Вариант} & \textbf{Лучший val F1} & \textbf{Эпоха лучшего F1} & \textbf{Эпоха мин. val loss} & \textbf{Train loss на 80-й эпохе} \\
+        \midrule
+        Без регуляризации        & 0.XXX & & & \\
+        BatchNorm                & 0.XXX & & & \\
+        Dropout 0.3              & 0.XXX & & & \\
+        Weight decay $10^{-2}$   & 0.XXX & & & \\
+        BatchNorm + Dropout      & 0.XXX & & & \\
+        \bottomrule
+    \end{tabular}
+    \end{adjustbox}
+\end{table*}
+
+% Ваш текст и графики.
+
+% ================================================================
+\section{Оптимизация}
+\label{sec:opt}
+
+\subsection*{5.1. Оптимизатор и learning rate}
+
+\blockdo
+\begin{enumerate}
+    \item Сравните три оптимизатора (40 эпох): SGD с lr $= 0.01$; SGD с lr $= 0.01$ и momentum $0.9$; Adam с lr $= 10^{-3}$.
+    \item Для Adam переберите learning rate по логарифмической сетке: $10^{-4}$, $3 \cdot 10^{-4}$, $10^{-3}$, $3 \cdot 10^{-3}$, $10^{-2}$, $3 \cdot 10^{-2}$, $10^{-1}$ (по 30 эпох).
+\end{enumerate}
+
+\blockshow
+\begin{itemize}
+    \item Графики train loss для трёх оптимизаторов.
+    \item Таблицу~\ref{tab:lr}, график train loss по эпохам для всех lr и график «lr (логарифмическая шкала) $\to$ лучший val F1».
+    \item Ответы: чем momentum помогает SGD? Что происходит при слишком маленьком и слишком большом lr (опирайтесь на кривые train loss)? Какой диапазон lr вы считаете хорошим?
+\end{itemize}
+
+\subsection*{5.2. Batch size и scheduler}
+
+\blockdo
+\begin{enumerate}
+    \item Обучите базовую модель с batch size 32, 256 и 2048 (по 40 эпох, lr одинаковый). Для каждого запуска запишите число шагов оптимизатора за эпоху и время обучения.
+    \item Обучите базовую модель с lr $= 3 \cdot 10^{-3}$ трижды: с постоянным lr; с cosine scheduler; с warm-up (первые 10\% шагов) + cosine. Записывайте значение lr после каждой эпохи.
+\end{enumerate}
+
+\blockshow
+\begin{itemize}
+    \item Таблицу~\ref{tab:bs} и графики train loss и val F1 для трёх размеров батча.
+    \item Графики val F1 и график lr по эпохам для трёх вариантов scheduler.
+    \item Ответы: почему маленький и большой батч при одном и том же lr ведут себя по-разному? Что даёт scheduler в конце обучения? Зачем нужен warm-up?
+\end{itemize}
+
+\blockgrade{4 балла}
+\begin{itemize}
+    \item 1 балл --- оптимизаторы и перебор lr: модели обучены, таблица~\ref{tab:lr} заполнена, графики построены.
+    \item 1 балл --- ответы на три вопроса раздела 5.1.
+    \item 1 балл --- batch size и scheduler: модели обучены, таблица~\ref{tab:bs} заполнена, графики (включая lr по эпохам) построены.
+    \item 1 балл --- ответы на три вопроса раздела 5.2.
+\end{itemize}
+
+\begin{table}[H]
+    \centering
+    \caption{Adam: learning rate, 30 эпох.}
+    \label{tab:lr}
+    \small
+    \begin{adjustbox}{max width=\columnwidth}
+    \begin{tabular}{@{}lcc@{}}
+        \toprule
+        \textbf{lr} & \textbf{Лучший val F1} & \textbf{Train loss на 30-й эпохе} \\
+        \midrule
+        $10^{-4}$             & 0.XXX & \\
+        $3 \cdot 10^{-4}$     & 0.XXX & \\
+        $10^{-3}$             & 0.XXX & \\
+        $3 \cdot 10^{-3}$     & 0.XXX & \\
+        $10^{-2}$             & 0.XXX & \\
+        $3 \cdot 10^{-2}$     & 0.XXX & \\
+        $10^{-1}$             & 0.XXX & \\
+        \bottomrule
+    \end{tabular}
+    \end{adjustbox}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \caption{Batch size, 40 эпох.}
+    \label{tab:bs}
+    \small
+    \begin{adjustbox}{max width=\columnwidth}
+    \begin{tabular}{@{}lccc@{}}
+        \toprule
+        \textbf{Batch} & \textbf{Шагов за эпоху} & \textbf{Лучший val F1} & \textbf{Время, с} \\
+        \midrule
+        32   & & 0.XXX & \\
+        256  & & 0.XXX & \\
+        2048 & & 0.XXX & \\
+        \bottomrule
+    \end{tabular}
+    \end{adjustbox}
+\end{table}
+
+% Ваш текст и графики.
+
+% ================================================================
+\section{Финальная модель и выводы}
+\label{sec:final}
+
+\blockdo
+\begin{enumerate}
+    \item Соберите финальную модель из того, что помогло в разделах~\ref{sec:arch}--\ref{sec:opt}: архитектура, активация, регуляризация, оптимизатор, lr, scheduler, batch size.
+    \item Обучите её и отправьте сабмит на Kaggle.
+\end{enumerate}
+
+\blockshow
+\begin{itemize}
+    \item Таблицу~\ref{tab:final}: для каждой настройки --- выбранное значение и номер раздела с экспериментом, который подтверждает этот выбор.
+    \item Графики обучения финальной модели и сравнение с базовой моделью по val F1 и public F1.
+    \item Подраздел «Что не сработало» и ответы на вопросы подраздела «Выводы».
+\end{itemize}
+
+\blockgrade{2 балла}
+\begin{itemize}
+    \item 1 балл --- таблица~\ref{tab:final}: выбор каждой настройки обоснован ссылкой на свой эксперимент; финальная модель сравнена с базовой по val F1 и public F1.
+    \item 1 балл --- описан хотя бы один неудачный эксперимент с объяснением причины; даны ответы на вопросы подраздела «Выводы».
+\end{itemize}
+
+\begin{table}[H]
+    \centering
+    \caption{Финальная модель.}
+    \label{tab:final}
+    \small
+    \begin{adjustbox}{max width=\columnwidth}
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Настройка} & \textbf{Значение} & \textbf{Почему (раздел)} \\
+        \midrule
+        Скрытые слои & & \\
+        Активация & & \\
+        BatchNorm / Dropout & & \\
+        Оптимизатор, lr, weight decay & & \\
+        Scheduler & & \\
+        Batch size, эпох & & \\
+        \midrule
+        Val F1: базовая / финальная & & \\
+        Public F1: базовая / финальная & & \\
+        \bottomrule
+    \end{tabular}
+    \end{adjustbox}
+\end{table}
+
+\subsection{Что не сработало}
+\textit{Опишите эксперимент, который не дал ожидаемого результата: что вы ожидали, что получилось и почему, по-вашему, так вышло.}
+
+% Ваш текст.
+
+\subsection{Выводы}
+\begin{enumerate}
+    \item \textit{Какие три изменения сильнее всего повлияли на качество и скорость обучения?}
+    \item \textit{Что из лекций 8--9 подтвердилось в экспериментах, а что на этих данных почти не повлияло? Почему?}
+\end{enumerate}
+
+% ================================================================
+\end{document}
